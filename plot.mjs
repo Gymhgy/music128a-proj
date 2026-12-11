@@ -1,7 +1,7 @@
-import { START, END, SPAN, MARKERS, seededPhases, zeroAmplitude } from './signal.mjs';
+import { START, END, SPAN, MARKERS, seededPhases, zeroAmplitude } from './signal.mjs?v=3';
 
-const COLORS = { truth: '#f5bd71', aligned: '#62e4cf', random: '#b8a7fa' };
-const WAVE_ORDER = ['truth', 'random', 'aligned'];
+const COLORS = { truth: '#f5bd71', waves: '#62e4cf' };
+const WAVE_ORDER = ['truth', 'waves'];
 const TICKS = [2, 3, 5, 8, 13, 21, 32];
 const MONO = '11px ui-monospace, monospace';
 
@@ -127,14 +127,14 @@ function drawWaveforms(ctx, { signals, visible }, bounds, rule) {
     }
     ctx.lineTo(right, yFor(samples.at(-1)));
     ctx.strokeStyle = COLORS[key];
-    ctx.globalAlpha = key === 'aligned' ? 0.96 : 0.68;
-    ctx.lineWidth = key === 'aligned' ? 1.2 : 0.95;
+    ctx.globalAlpha = key === 'waves' ? 0.96 : 0.68;
+    ctx.lineWidth = key === 'waves' ? 1.2 : 0.95;
     ctx.stroke();
-    if (key === 'aligned') {
+    if (key === 'waves') {
       ctx.lineTo(right, baseline);
       ctx.lineTo(left, baseline);
       ctx.closePath();
-      ctx.fillStyle = COLORS.aligned;
+      ctx.fillStyle = COLORS.waves;
       ctx.globalAlpha = 0.1;
       ctx.fill();
     }
@@ -142,11 +142,11 @@ function drawWaveforms(ctx, { signals, visible }, bounds, rule) {
   ctx.restore();
 }
 
-function drawComponents(ctx, { zeros, first, count, sigma, track, seed }, bounds, rule) {
+function drawComponents(ctx, { zeros, first, count, sigma, phase, seed }, bounds, rule) {
   const { left, right, top, bottom } = bounds;
   const rows = Math.min(5, count - first);
   const rowHeight = (bottom - top) / rows;
-  const phases = track === 'random' ? seededPhases(count, seed) : null;
+  const phases = seededPhases(count, seed, phase);
   ctx.font = MONO;
   for (let row = 0; row < rows; row++) {
     const k = first + row;
@@ -159,12 +159,12 @@ function drawComponents(ctx, { zeros, first, count, sigma, track, seed }, bounds
     for (let i = 0; i <= samples; i++) {
       const fraction = i / samples;
       const x = left + (right - left) * fraction;
-      const value = amplitude * Math.cos(gamma * (START + SPAN * fraction) + (phases?.[k] ?? 0));
+      const value = amplitude * Math.cos(gamma * (START + SPAN * fraction) + phases[k]);
       const sampleY = y - 0.18 * rowHeight * value;
       if (i) ctx.lineTo(x, sampleY);
       else ctx.moveTo(x, sampleY);
     }
-    ctx.strokeStyle = phases ? COLORS.random : COLORS.aligned;
+    ctx.strokeStyle = COLORS.waves;
     ctx.stroke();
     const caption = 'γ' + (k + 1) + ' = ' + gamma.toFixed(3);
     ctx.fillStyle = '#0d1420e6';

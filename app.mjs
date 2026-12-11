@@ -1,21 +1,19 @@
-import { START, SPAN, MARKERS, BASE_RATE, AUDIO_RATE } from './signal.mjs';
-import { drawPlot, plotBounds } from './plot.mjs';
+import { START, SPAN, MARKERS, BASE_RATE, AUDIO_RATE, renderBells } from './signal.mjs?v=3';
+import { drawPlot, plotBounds } from './plot.mjs?v=3';
 
 const $ = id => document.getElementById(id);
-const INITIAL = { count: 600, smoothing: 16, frequency: 1, speed: 1 };
+const INITIAL = { phase: 0, count: 600, smoothing: 16, frequency: 1, speed: 1 };
 const BASE_SEED = 1729;
-const LABELS = { truth: 'A · Prime powers', aligned: 'B · Reconstruction', random: 'C · Randomized phase' };
 const controls = Object.keys(INITIAL).map($);
-const visible = new Set(['truth', 'aligned']);
+const visible = new Set(['truth', 'waves']);
 const plot = $('plot');
-const worker = new Worker(new URL('./signal-worker.mjs', import.meta.url), { type: 'module' });
+const worker = new Worker(new URL('./signal-worker.mjs?v=3', import.meta.url), { type: 'module' });
 
 let zeros;
 let model;
-let requestId = 0;
-let lastRequest = 0;
-let timer;
-let track = 'aligned';
+let rendering = false;
+let nextParameters;
+let track = 'waves';
 let view = 'waveform';
 let seed = BASE_SEED;
 let hover = null;
@@ -23,11 +21,13 @@ let position = 0;
 let audioContext;
 let voice;
 let buffers;
+let bellBuffer;
 let frame;
 let activeSince = 0;
 let pendingPlay = false;
 
 const read = () => ({
+  phase: Number($('phase').value) / 100,
   count: Number($('count').value),
   sigma: Number($('smoothing').value) / 10000,
   frequency: Number($('frequency').value),
@@ -45,12 +45,14 @@ function status(message) {
 }
 
 function updateControls() {
-  const { count, sigma, frequency, speed } = read();
+  const { phase, count, sigma, frequency, speed } = read();
+  const phaseLabel = Math.round(phase * 100) + '%';
+  $('phase-value').textContent = phaseLabel;
+  $('phase').setAttribute('aria-valuetext', phaseLabel + (phase === 0 ? ', aligned' : phase === 1 ? ', randomized' : ''));
   $('count-value').textContent = count.toLocaleString('en-US');
   $('smoothing-value').textContent = sigma.toFixed(4);
   $('frequency-value').textContent = frequency.toFixed(2) + '×';
   $('speed-value').textContent = speed.toFixed(2) + '×';
-  $('log-rate').textContent = (BASE_RATE * frequency).toFixed(2) + ' log units/s before stretching';
   for (const input of controls) fill(input);
   const componentStart = $('component-start');
   componentStart.max = Math.max(1, count - 4);
@@ -61,21 +63,23 @@ function updateControls() {
   fill(componentStart);
 }
 
-function requestModel(debounce = true) {
+function requestModel() {
   if (!zeros) return;
-  const id = ++requestId;
-  clearTimeout(timer);
-  const send = () => {
-    lastRequest = id;
-    const parameters = read();
-    worker.postMessage({ id, zeros, ...parameters });
-  };
-  if (debounce) timer = setTimeout(send, 65);
-  else send();
+  nextParameters = read();
+  renderPending();
+}
+
+function renderPending() {
+  // Keep the audio updating during a drag, and skip inputs that have already been superseded.
+  if (rendering || !nextParameters) return;
+  rendering = true;
+  worker.postMessage({ zeros, ...nextParameters });
+  nextParameters = null;
 }
 
 worker.onmessage = ({ data }) => {
-  if (data.id !== requestId || data.id !== lastRequest) return;
+  rendering = false;
+  renderPending();
   if (data.error) {
     status('The signals could not be calculated. Try resetting the controls.');
     return;
@@ -85,11 +89,8 @@ worker.onmessage = ({ data }) => {
   if (voice) replaceVoice(currentPosition(), true);
   $('play').disabled = false;
   $('seek').disabled = false;
-  const { aligned, random } = data.metrics;
-  $('corr').textContent = aligned.correlation.toFixed(3);
-  $('error').textContent = (aligned.error * 100).toFixed(1) + '%';
-  $('random-corr').textContent = 'Randomized ' + random.correlation.toFixed(3);
-  $('random-error').textContent = 'Randomized ' + (random.error * 100).toFixed(1) + '%';
+  $('corr').textContent = data.metrics.correlation.toFixed(3);
+  $('error').textContent = (data.metrics.error * 100).toFixed(1) + '%';
   status('');
   refreshTransport();
 };
@@ -97,9 +98,9 @@ worker.onmessage = ({ data }) => {
 worker.onerror = () => status('The synthesis worker could not start. Reload the page to try again.');
 
 function render() {
-  const { count, sigma } = read();
+  const { phase, count, sigma } = read();
   drawPlot(plot, {
-    signals: model?.signals, zeros, count, sigma, seed, view, visible, position, hover, track,
+    signals: model?.signals, zeros, count, sigma, phase, seed, view, visible, position, hover,
     first: Number($('component-start').value) - 1,
   });
 }
@@ -131,7 +132,6 @@ function refreshTransport() {
   seek.setAttribute('aria-valuetext', timeString(position * duration()));
   fill(seek);
   $('time').textContent = timeString(position * duration()) + ' / ' + timeString(duration());
-  $('playing-track').textContent = LABELS[track];
   $('play-text').textContent = voice ? 'Pause' : 'Play';
   $('play-icon').classList.toggle('pause', Boolean(voice));
   render();
@@ -144,13 +144,14 @@ function tick() {
 
 function stopVoice() {
   if (!voice) return;
-  const { node, gain } = voice;
+  const { node, bells, gain } = voice;
   const now = audioContext.currentTime;
   node.onended = null;
   gain.gain.cancelScheduledValues(now);
   gain.gain.setValueAtTime(gain.gain.value, now);
   gain.gain.linearRampToValueAtTime(0, now + 0.012);
   node.stop(now + 0.013);
+  bells.stop(now + 0.013);
   voice = null;
   cancelAnimationFrame(frame);
 }
@@ -166,16 +167,26 @@ function replaceVoice(offset, playing) {
       buffer.copyToChannel(samples, 0);
       buffers[track] = buffer;
     }
+    const buffer = buffers[track];
+    if (bellBuffer?.length !== buffer.length) {
+      bellBuffer = audioContext.createBuffer(1, buffer.length, AUDIO_RATE);
+      bellBuffer.copyToChannel(renderBells(buffer.length), 0);
+    }
     const node = audioContext.createBufferSource();
+    const bells = audioContext.createBufferSource();
+    const bellGain = audioContext.createGain();
     const gain = audioContext.createGain();
-    node.buffer = buffers[track];
-    node.loop = $('loop').checked;
+    node.buffer = buffer;
+    bells.buffer = bellBuffer;
+    node.loop = bells.loop = $('loop').checked;
+    bellGain.gain.value = Number($('bells').checked);
     node.connect(gain);
+    bells.connect(bellGain).connect(gain);
     gain.connect(audioContext.destination);
     const now = audioContext.currentTime;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(1, now + 0.012);
-    voice = { node, gain, offset: position };
+    voice = { node, bells, bellGain, gain, offset: position };
     activeSince = now;
     node.onended = () => {
       if (voice?.node !== node) return;
@@ -185,6 +196,7 @@ function replaceVoice(offset, playing) {
       refreshTransport();
     };
     node.start(now, position * node.buffer.duration);
+    bells.start(now, position * node.buffer.duration);
     frame = requestAnimationFrame(tick);
   }
   refreshTransport();
@@ -215,6 +227,9 @@ $('seek').addEventListener('input', event => {
 $('loop').addEventListener('change', event => {
   if (voice && voice.node.loop !== event.target.checked) replaceVoice(currentPosition(), true);
 });
+$('bells').addEventListener('change', event => {
+  if (voice) voice.bellGain.gain.setTargetAtTime(Number(event.target.checked), audioContext.currentTime, 0.008);
+});
 
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', () => {
@@ -222,7 +237,6 @@ for (const button of document.querySelectorAll('[data-view]')) {
     for (const option of document.querySelectorAll('[data-view]')) option.setAttribute('aria-pressed', String(option === button));
     $('legend').hidden = view === 'components';
     $('component-controls').hidden = view !== 'components';
-    $('plot-units').textContent = view === 'components' ? 'Individual cosine components' : 'Normalized amplitude';
     plot.setAttribute('aria-label', view === 'components'
       ? 'Individual smoothed cosine components in logarithmic coordinates'
       : 'Centered, smoothed signals plotted against log x. Amber marks indicate prime powers.');
@@ -259,8 +273,7 @@ for (const button of document.querySelectorAll('[data-track]')) {
 
 $('shuffle').addEventListener('click', () => {
   seed = crypto.getRandomValues(new Uint32Array(1))[0];
-  setVisible('random', true);
-  requestModel(false);
+  if (read().phase > 0) requestModel();
   render();
 });
 
@@ -269,18 +282,18 @@ $('reset').addEventListener('click', () => {
   for (const input of controls) input.value = INITIAL[input.id];
   seed = BASE_SEED;
   $('component-start').value = 1;
-  $('loop').checked = false;
+  $('loop').checked = true;
+  $('bells').checked = false;
   document.querySelector('[data-view=waveform]').click();
   setVisible('truth', true);
-  setVisible('aligned', true);
-  setVisible('random', false);
-  selectTrack('aligned');
+  selectTrack('waves');
   updateControls();
-  requestModel(false);
+  requestModel();
 });
 
 for (const input of controls) input.addEventListener('input', () => {
   updateControls();
+  if (input.id === 'phase' && track !== 'waves') selectTrack('waves');
   requestModel();
   if (view === 'components') render();
 });
@@ -328,7 +341,7 @@ try {
   if (zeros.length !== 1000 || zeros.some((value, i) => !Number.isFinite(value) || value <= (zeros[i - 1] ?? 0))) {
     throw new Error('Invalid zeta zero data');
   }
-  requestModel(false);
+  requestModel();
 } catch {
   status('The zeta zero data could not load. Serve the files from a static web host and reload.');
 }

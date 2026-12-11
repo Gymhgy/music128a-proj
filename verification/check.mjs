@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   AUDIO_RATE, BASE_RATE, START, END, SPAN, STEP, GRID_SIZE, MARKERS, primePowers,
-  groundTruth, reconstruct, renderAudio, seededPhases, zeroAmplitude,
+  groundTruth, reconstruct, renderAudio, renderBells, seededPhases, zeroAmplitude,
 } from '../signal.mjs';
 
 const source = readFileSync(new URL('../data/odlyzko-zeros.json', import.meta.url));
@@ -21,7 +21,10 @@ function close(actual, expected, tolerance) {
 }
 
 const initial = reconstruct(zeros, { count: 600, sigma, seed });
+const halfPhase = reconstruct(zeros, { count: 600, sigma, seed, phase: 0.5 });
+const random = reconstruct(zeros, { count: 600, sigma, seed, phase: 1 });
 const maximum = reconstruct(zeros, { count: 1000, sigma, seed });
+const maximumRandom = reconstruct(zeros, { count: 1000, sigma, seed, phase: 1 });
 const sharp = reconstruct(zeros, { count: 1000, sigma: 0.0009, seed });
 const smooth = reconstruct(zeros, { count: 1000, sigma: 0.0065, seed });
 const phases = seededPhases(1000, seed);
@@ -30,16 +33,19 @@ const reference = groundTruth(sigma);
 for (const i of [0, 790, 3821, 8944, 12225, GRID_SIZE - 1]) {
   const t = START + STEP * i;
   let aligned = 0;
-  let random = 0;
+  let randomized = 0;
+  let halfway = 0;
   for (let k = 0; k < zeros.length; k++) {
     const gamma = zeros[k];
     const amplitude = -2 * Math.exp(-((gamma * sigma) ** 2) / 2);
     close(zeroAmplitude(gamma, sigma), amplitude, 1e-14);
     aligned += amplitude * Math.cos(gamma * t);
-    random += amplitude * Math.cos(gamma * t + phases[k]);
+    randomized += amplitude * Math.cos(gamma * t + phases[k]);
+    if (k < 600) halfway += amplitude * Math.cos(gamma * t + phases[k] / 2);
   }
-  close(maximum.signals.aligned[i], aligned, 1e-8);
-  close(maximum.signals.random[i], random, 1e-8);
+  close(maximum.signals.waves[i], aligned, 1e-8);
+  close(maximumRandom.signals.waves[i], randomized, 1e-8);
+  close(halfPhase.signals.waves[i], halfway, 1e-8);
 
   // Check the smoothed baseline by differencing the undifferentiated smooth
   // explicit-formula term, including the trivial zeros, then integrating it.
@@ -69,13 +75,13 @@ for (let i = 0; i < GRID_SIZE; i++) {
 }
 close(mass, Math.log(2) / Math.sqrt(8), 1e-7);
 
-assert.ok(initial.metrics.aligned.correlation > 0.98);
-assert.ok(initial.metrics.aligned.error < 0.19);
-assert.ok(Math.abs(initial.metrics.random.correlation) < 0.02);
-assert.ok(maximum.metrics.aligned.correlation > 0.999);
-assert.ok(maximum.metrics.aligned.error < 0.04);
-assert.ok(sharp.metrics.aligned.correlation > 0.95);
-assert.ok(smooth.metrics.aligned.error < 0.000001);
+assert.ok(initial.metrics.correlation > 0.98);
+assert.ok(initial.metrics.error < 0.19);
+assert.ok(Math.abs(random.metrics.correlation) < 0.02);
+assert.ok(maximum.metrics.correlation > 0.999);
+assert.ok(maximum.metrics.error < 0.04);
+assert.ok(sharp.metrics.correlation > 0.95);
+assert.ok(smooth.metrics.error < 0.000001);
 
 const logNyquist = Math.PI / STEP;
 const highestHz = zeros.at(-1) * BASE_RATE * 2.6 / (2 * Math.PI);
@@ -116,16 +122,35 @@ function concentration(samples) {
 const audio = renderAudio(initial.signals, 1, 1);
 for (const [frequency, speed] of [[1, 1], [0.65, 0.5], [2.6, 2], [1.5, 0.8]]) {
   const tracks = frequency === 1 && speed === 1 ? audio : renderAudio(initial.signals, frequency, speed);
+  const bells = renderBells(tracks.truth.length);
+  assert.ok(bells.every(sample => Number.isFinite(sample) && Math.abs(sample) <= 0.045001));
+  close(bells[0], 0, 0);
+  close(bells.at(-1), 0, 0);
   for (const track of Object.values(tracks)) {
     close(track.length / AUDIO_RATE, SPAN / (BASE_RATE * frequency * speed), 3 / AUDIO_RATE);
-    assert.ok(track.every(sample => Number.isFinite(sample) && Math.abs(sample) <= 0.820001));
+    assert.ok(track.every(sample => Number.isFinite(sample) && Math.abs(sample) <= 0.950001));
+    assert.ok(track.every((sample, i) => Math.abs(sample + bells[i]) < 1));
     close(weightedRms(track), weightedRms(tracks.truth), 1e-7);
     close(track[0], 0, 0);
     close(track.at(-1), 0, 0);
   }
 }
-const transientEnergy = Object.fromEntries(Object.entries(audio).map(([name, samples]) => [name, concentration(samples)]));
-assert.ok(transientEnergy.truth > 0.85 && transientEnergy.aligned > 0.85 && transientEnergy.random < 0.12);
+assert.ok(weightedRms(audio.waves) > 0.097);
+const transientEnergy = {
+  truth: concentration(audio.truth),
+  aligned: concentration(audio.waves),
+  halfPhase: concentration(renderAudio(halfPhase.signals, 1, 1).waves),
+  random: concentration(renderAudio(random.signals, 1, 1).waves),
+};
+assert.ok(transientEnergy.truth > 0.85 && transientEnergy.aligned > 0.85);
+assert.ok(transientEnergy.halfPhase > 0.2 && transientEnergy.halfPhase < 0.4 && transientEnergy.random < 0.12);
+const bells = renderBells(audio.truth.length);
+const bellStarts = MARKERS.slice(0, 2).map(({ t }) => Math.round((t - START) / SPAN * bells.length));
+const strikePeak = start => bells.subarray(start, start + AUDIO_RATE / 50)
+  .reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+assert.ok(bells.subarray(0, bellStarts[0]).every(sample => sample === 0));
+close(strikePeak(bellStarts[0]) / strikePeak(bellStarts[1]), MARKERS[0].weight / MARKERS[1].weight, 1e-6);
+assert.ok(weightedRms(bells) < weightedRms(audio.waves) / 6);
 
 // A single test tone should change pitch with frequency scale and retain its
 // dominant frequency with speed changes. Use a DFT around the expected peak.
@@ -147,6 +172,17 @@ function dominantFrequency(samples, expected) {
   }
   return best.hz;
 }
+
+const slowBells = renderBells(audio.truth.length * 2);
+const bellPitches = [2, 3, 4, 9].map(n => {
+  const { t, p } = MARKERS.find(marker => marker.n === n);
+  const start = Math.round((t - START) / SPAN * slowBells.length);
+  const expected = p === 2 ? 587.33 : 880;
+  const measured = dominantFrequency(slowBells.subarray(start, start + 0.075 * AUDIO_RATE), expected);
+  close(measured, expected, 3);
+  return { n, measured };
+});
+
 const pitchChecks = [];
 for (const [frequency, speed] of [[1, 0.5], [1, 1], [1, 2], [2.6, 1]]) {
   const { tone: rendered } = renderAudio({ tone }, frequency, speed);
@@ -157,6 +193,6 @@ for (const [frequency, speed] of [[1, 0.5], [1, 1], [1, 2], [2.6, 1]]) {
 }
 
 console.log(JSON.stringify({
-  metrics: { initial: initial.metrics, maximum: maximum.metrics },
-  transientEnergy, highestHz, logNyquist, pitchChecks,
+  metrics: { initial: initial.metrics, halfPhase: halfPhase.metrics, random: random.metrics, maximum: maximum.metrics },
+  transientEnergy, highestHz, logNyquist, pitchChecks, bellPitches,
 }, null, 2));

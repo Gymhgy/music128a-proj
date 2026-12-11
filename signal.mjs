@@ -5,6 +5,11 @@ export const GRID_SIZE = 16385;
 export const STEP = SPAN / (GRID_SIZE - 1);
 export const BASE_RATE = 1.25;
 export const AUDIO_RATE = 48000;
+const AUDIO_PEAK_CEILING = 0.95;
+const AUDIO_RMS_TARGET = 0.122;
+const BELL_PEAK_CEILING = 0.045;
+const BELL_NOTES = [74, 81, 77, 84, 79]; // D5, A5, F5, C6, G5
+const FADE_SAMPLES = Math.round(0.018 * AUDIO_RATE);
 
 export function primePowers(limit) {
   const composite = new Uint8Array(limit + 1);
@@ -21,11 +26,12 @@ export function primePowers(limit) {
 
 export const MARKERS = primePowers(Math.floor(Math.exp(END))).filter(power => power.t >= START);
 
-export function seededPhases(count, seed) {
+export function seededPhases(count, seed, amount = 1) {
   let state = seed >>> 0;
   return Float64Array.from({ length: count }, () => {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-    return (state / 4294967296) * 2 * Math.PI;
+    const angle = (state / 4294967296) * 2 * Math.PI;
+    return amount * (angle > Math.PI ? angle - 2 * Math.PI : angle);
   });
 }
 
@@ -86,23 +92,20 @@ export function quality(reference, signal) {
   };
 }
 
-export function reconstruct(zeros, { count, sigma, seed }) {
-  const phases = seededPhases(count, seed);
-  const aligned = new Float64Array(GRID_SIZE);
-  const random = new Float64Array(GRID_SIZE);
+export function reconstruct(zeros, { count, sigma, seed, phase = 0 }) {
+  const phases = seededPhases(count, seed, phase);
+  const waves = new Float64Array(GRID_SIZE);
   for (let k = 0; k < count; k++) {
     const gamma = zeros[k];
     const amplitude = zeroAmplitude(gamma, sigma);
     const rotation = gamma * STEP;
     const stepCos = Math.cos(rotation);
     const stepSin = Math.sin(rotation);
-    const phaseCos = Math.cos(phases[k]);
-    const phaseSin = Math.sin(phases[k]);
-    let cosine = Math.cos(gamma * START);
-    let sine = Math.sin(gamma * START);
+    const startAngle = gamma * START + phases[k];
+    let cosine = Math.cos(startAngle);
+    let sine = Math.sin(startAngle);
     for (let i = 0; i < GRID_SIZE; i++) {
-      aligned[i] += amplitude * cosine;
-      random[i] += amplitude * (cosine * phaseCos - sine * phaseSin);
+      waves[i] += amplitude * cosine;
       const nextCos = cosine * stepCos - sine * stepSin;
       sine = sine * stepCos + cosine * stepSin;
       cosine = nextCos;
@@ -110,8 +113,8 @@ export function reconstruct(zeros, { count, sigma, seed }) {
   }
   const truth = groundTruth(sigma);
   return {
-    signals: { truth, aligned, random },
-    metrics: { aligned: quality(truth, aligned), random: quality(truth, random) },
+    signals: { truth, waves },
+    metrics: quality(truth, waves),
   };
 }
 
@@ -216,29 +219,72 @@ function stretchTogether(tracks, speed) {
   return Object.fromEntries(keys.map((key, i) => [key, outputs[i]]));
 }
 
+function endFade(i, length) {
+  const ramp = Math.min(1, i / FADE_SAMPLES, (length - 1 - i) / FADE_SAMPLES);
+  return ramp === 1 ? 1 : 0.5 - 0.5 * Math.cos(Math.PI * ramp);
+}
+
 export function renderAudio(signals, frequency, speed) {
   const rate = BASE_RATE * frequency;
   const length = Math.ceil((SPAN / rate) * AUDIO_RATE);
   const sampled = Object.fromEntries(Object.entries(signals).map(([key, signal]) =>
     [key, Float64Array.from({ length }, (_, i) => interpolate(signal, i * rate / (AUDIO_RATE * STEP)))]));
   const stretched = stretchTogether(sampled, speed);
-  const fade = Math.round(0.018 * AUDIO_RATE);
   const tracks = {};
-  let target = 0.105;
+  let target = AUDIO_RMS_TARGET;
   for (const [key, raw] of Object.entries(stretched)) {
     const length = raw.length;
     const filtered = highpass(raw);
     let peak = 0;
     for (let i = 0; i < length; i++) {
-      const ramp = Math.min(1, i / fade, (length - 1 - i) / fade);
-      filtered[i] *= 0.5 - 0.5 * Math.cos(Math.PI * ramp);
+      filtered[i] *= endFade(i, length);
       peak = Math.max(peak, Math.abs(filtered[i]));
     }
     const rms = kWeightedRms(filtered);
-    if (peak) target = Math.min(target, 0.82 * rms / peak);
+    if (peak) target = Math.min(target, AUDIO_PEAK_CEILING * rms / peak);
     tracks[key] = { filtered, rms };
   }
 
   return Object.fromEntries(Object.entries(tracks).map(([key, { filtered, rms }]) =>
     [key, Float32Array.from(filtered, sample => sample * (rms ? target / rms : 0))]));
+}
+
+function bellRing(note) {
+  const ringLength = Math.round(0.24 * AUDIO_RATE);
+  const fundamental = 440 * 2 ** ((note - 69) / 12);
+  const ring = Float64Array.from({ length: ringLength }, (_, i) => {
+    const seconds = i / AUDIO_RATE;
+    const angle = 2 * Math.PI * fundamental * seconds;
+    const envelope = Math.min(1, seconds / 0.003, (ringLength - 1 - i) / FADE_SAMPLES);
+    return envelope * (
+      0.65 * Math.exp(-seconds / 0.058) * Math.sin(angle) +
+      0.25 * Math.exp(-seconds / 0.027) * Math.sin(2.38 * angle) +
+      0.10 * Math.exp(-seconds / 0.013) * Math.sin(3.76 * angle)
+    );
+  });
+  const peak = ring.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0);
+  return ring.map(sample => sample / peak);
+}
+
+export function renderBells(length) {
+  const samples = new Float32Array(length);
+  const rings = BELL_NOTES.map(bellRing);
+  const primes = [...new Set(MARKERS.map(({ p }) => p))];
+  const ringsByPrime = new Map(primes.map((p, index) => [p, rings[index % rings.length]]));
+  for (const { p, t, weight } of MARKERS) {
+    const ring = ringsByPrime.get(p);
+    const start = Math.round((t - START) / SPAN * length);
+    const size = Math.min(ring.length, length - start);
+    for (let i = 0; i < size; i++) samples[start + i] += weight * ring[i];
+  }
+  let peak = 0;
+  for (let i = 0; i < length; i++) {
+    samples[i] *= endFade(i, length);
+    peak = Math.max(peak, Math.abs(samples[i]));
+  }
+  if (peak) {
+    const gain = BELL_PEAK_CEILING / peak;
+    for (let i = 0; i < length; i++) samples[i] *= gain;
+  }
+  return samples;
 }

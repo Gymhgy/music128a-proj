@@ -4,114 +4,116 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1018">
-  <meta name="description" content="Hear how the zeros of the Riemann zeta function reconstruct the distribution of prime powers.">
-  <title>The Music of the Primes: Hearing the Riemann Zeta Function</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.mjs"></script>
+  <meta name="description" content="Move the phases of zeta waves and hear the prime-power rhythm blur and return.">
+  <title>The Music of the Primes</title>
+  <link rel="stylesheet" href="./styles.css?v=2">
+  <script type="module" src="./app.mjs?v=3"></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="shell header-inner">
-      <a class="brand" href="#top"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Zeta Lab</a>
-      <nav aria-label="Main navigation"><a href="#explore">Explore</a><a href="#math">The mathematics</a><a href="#references">References</a></nav>
-    </div>
-  </header>
-  <main class="shell" id="top">
-    <section class="intro" aria-labelledby="title">
-      <h1 id="title">The Music of the Primes<span class="sr-only">:</span><br><em>Hearing the Riemann Zeta Function</em></h1>
-      <p>Listen as the zeros of the zeta function combine into pulses at prime powers. Compare the reconstruction with the original signal and hear what changes when the phases are randomized.</p>
-    </section>
+  <main class="shell">
+    <header class="intro">
+      <h1>The Music of the Primes</h1>
+      <p>Press Play and move Phase. Listen for the rhythm to blur and return.</p>
+    </header>
 
-    <section id="explore" class="workspace" aria-label="Interactive experiment">
-      <section class="panel explorer" aria-labelledby="explorer-title">
-        <div class="panel-heading explorer-heading">
-          <div><h2 id="explorer-title">Signal explorer</h2><p>Prime-power density in logarithmic coordinates</p></div>
-          <div class="segmented" role="group" aria-label="Plot view">
-            <button type="button" class="view" data-view="waveform" aria-pressed="true">Waveform</button>
-            <button type="button" class="view" data-view="components" aria-pressed="false">Components</button>
-          </div>
-        </div>
-        <div class="plot-wrap">
-          <div class="plot-label"><span id="plot-units">Normalized amplitude</span><output id="hover" aria-live="off"></output></div>
-          <canvas id="plot" role="img" aria-label="Centered, smoothed signals plotted against log x. Amber marks indicate prime powers."></canvas>
-          <div id="legend" class="legend" role="group" aria-label="Visible traces">
-            <button type="button" data-trace="aligned" aria-pressed="true"><span class="swatch aligned"></span>Reconstruction</button>
-            <button type="button" data-trace="truth" aria-pressed="true"><span class="swatch truth"></span>Ground truth</button>
-            <button type="button" data-trace="random" aria-pressed="false"><span class="swatch random"></span>Randomized phase</button>
-            <span class="marker-legend"><span class="tick-swatch"></span>Prime powers</span>
-          </div>
-          <div id="component-controls" class="component-controls" hidden>
-            <label for="component-start">First zero shown</label>
-            <input type="range" id="component-start" min="1" max="596" value="1">
-            <output id="component-count" for="component-start">1–5</output>
-          </div>
-        </div>
+    <section class="workspace" aria-label="Prime-power synthesizer">
+      <div class="player">
         <div class="transport">
           <button type="button" id="play" class="play" disabled><span id="play-icon" class="play-icon" aria-hidden="true"></span><span id="play-text">Play</span></button>
           <div class="timeline">
             <label class="sr-only" for="seek">Seek audio</label>
             <input type="range" id="seek" min="0" max="1000" value="0" disabled>
-            <div class="time-caption"><output id="time">0:00.0 / 0:02.4</output><span id="playing-track">B · Reconstruction</span></div>
+            <output id="time" aria-live="off">0:00.0 / 0:02.4</output>
           </div>
-          <label class="repeat"><input id="loop" type="checkbox"><span>Loop</span></label>
+          <label class="repeat"><input id="loop" type="checkbox" checked>Loop</label>
         </div>
-        <div class="metrics" aria-label="Reconstruction quality">
-          <div class="metric"><span class="metric-title" title="Pearson correlation against the centered, smoothed ground truth">Correlation</span><strong id="corr">—</strong><small id="random-corr">Randomized —</small></div>
-          <div class="metric"><span class="metric-title" title="Euclidean error divided by the Euclidean norm of centered ground truth">Relative RMSE</span><strong id="error">—</strong><small id="random-error">Randomized —</small></div>
-          <div class="metric"><span class="metric-title">Prime powers</span><strong id="powers">—</strong><small>In the displayed interval</small></div>
+        <div class="tracks" role="group" aria-label="Listening track">
+          <button type="button" data-track="truth" aria-pressed="false">Prime powers</button>
+          <button type="button" data-track="waves" aria-pressed="true">Zeta waves</button>
         </div>
-      </section>
-
-      <aside class="panel controls" aria-labelledby="controls-title">
-        <div class="panel-heading controls-heading"><h2 id="controls-title">Synthesis controls</h2><button type="button" class="text-button" id="reset">Reset</button></div>
-        <div class="sliders">
-          <div class="control"><div class="control-top"><label for="count">Zeta zeros</label><output id="count-value" for="count">600</output></div><input id="count" type="range" min="1" max="1000" value="600"><div class="endpoints"><span>1</span><span>1,000</span></div></div>
-          <div class="control"><div class="control-top"><label for="smoothing">Gaussian smoothing <i>σ</i></label><output id="smoothing-value" for="smoothing">0.0016</output></div><input id="smoothing" type="range" min="9" max="65" value="16"><div class="endpoints"><span>Sharper</span><span>Smoother</span></div></div>
-          <div class="control"><div class="control-top"><label for="frequency">Frequency scale</label><output id="frequency-value" for="frequency">1.00×</output></div><input id="frequency" type="range" min="0.65" max="2.6" step="0.05" value="1"><div class="endpoints"><span>0.65×</span><span>2.60×</span></div></div>
-          <div class="control"><div class="control-top"><label for="speed">Playback speed</label><output id="speed-value" for="speed">1.00×</output></div><input id="speed" type="range" min="0.5" max="2" step="0.05" value="1"><div class="endpoints"><span>0.50×</span><span>2.00×</span></div></div>
-          <p class="rate-note">Speed stretches time with approximate pitch preservation. <span id="log-rate">1.25 log units/s before stretching</span></p>
-        </div>
-        <div class="listening">
-          <div class="listening-heading"><h3>Compare by ear</h3><button type="button" class="text-button" id="shuffle" title="Generate new phase offsets for track C">Reshuffle phases</button></div>
-          <div class="tracks" role="group" aria-label="Listening track">
-            <button type="button" data-track="truth" aria-pressed="false"><span class="track-letter">A</span><span>Prime powers</span><span class="track-dot"></span></button>
-            <button type="button" data-track="aligned" aria-pressed="true"><span class="track-letter">B</span><span>Reconstruction</span><span class="track-dot"></span></button>
-            <button type="button" data-track="random" aria-pressed="false"><span class="track-letter">C</span><span>Randomized phase</span><span class="track-dot"></span></button>
+        <div class="phase-controls">
+          <div class="control">
+            <div class="control-top"><label for="phase">Phase</label><output id="phase-value" for="phase" aria-live="off">0%</output></div>
+            <input id="phase" type="range" min="0" max="100" value="0" aria-valuetext="0%, aligned">
           </div>
-          <p>Switch tracks while playing to compare the same moment. Each track uses matched filtering and loudness.</p>
+          <label class="repeat"><input id="bells" type="checkbox">Bells</label>
         </div>
-      </aside>
-      <p class="status" id="status" role="status">Preparing signals…</p>
-    </section>
-
-    <section class="explanation" id="math" aria-labelledby="math-title">
-      <div class="section-heading"><h2 id="math-title">The mathematics</h2><p>Why a sum of waves can mark the primes.</p></div>
-      <div class="explanation-grid">
-        <article><h3>Primes make pulses</h3><p>Write <i>t</i> = log <i>x</i>. At each prime power <i>n</i> = <i>p</i><sup><i>k</i></sup>, the normalized prime-power signal has an impulse of mass log(<i>p</i>)/√<i>n</i>. The Gaussian turns each impulse into a narrow, drawable pulse. We subtract the smoothed background density to hear the fluctuations.</p></article>
-        <article><h3>Zeros make waves</h3><p>Each zero at ½ + <i>iγ</i> pairs with its conjugate to produce −2 cos(<i>γt</i>). The waves line up near prime powers. More zeros can sharpen the pulses, while greater smoothing turns down the highest-frequency waves.</p></article>
-        <article><h3>Phase makes the difference</h3><p>Play A and B and listen for the same sequence of attacks. Then switch to C. It uses the same frequencies and component amplitudes as B, with new phase offsets. Compare the correlation and relative error against the same smoothed reference.</p></article>
       </div>
-      <details>
-        <summary>Explicit formula, sampling, and comparison</summary>
-        <div class="details-body">
-          <p>Let <i>ψ</i>(<i>x</i>) = ∑<sub><i>n</i> ≤ <i>x</i></sub> Λ(<i>n</i>), where Λ(<i>p</i><sup><i>k</i></sup>) = log <i>p</i> and Λ is zero elsewhere. For <i>t</i> &gt; 0, differentiate Riemann’s explicit formula in <i>t</i> and multiply by <i>e</i><sup>−<i>t</i>/2</sup>:</p>
-          <p class="formula"><i>e</i><sup>−<i>t</i>/2</sup> d<i>ψ</i>(<i>e</i><sup><i>t</i></sup>)/d<i>t</i> = <i>e</i><sup><i>t</i>/2</sup> − ∑<sub><i>ρ</i></sub> <i>e</i><sup>(<i>ρ</i>−½)<i>t</i></sup> − <i>e</i><sup>−<i>t</i>/2</sup>/(<i>e</i><sup>2<i>t</i></sup>−1).</p>
-          <p>The equality is distributional, so the impulses are compared after smoothing. The tabulated zeros used here lie on the critical line. The real exponent vanishes for those zeros, and pairing conjugates gives a cosine for every positive ordinate. The two smooth terms on the right are subtracted from the ground truth after smoothing. Gaussian smoothing multiplies each cosine by exp(−<i>σ</i>²<i>γ</i>²/2).</p>
-          <p>Correlation is Pearson’s <i>r</i>. Relative RMSE divides RMSE by the RMS of the centered ground truth, so 0% is exact. The metrics use 16,385 uniform log-coordinate samples before audio processing. Audio is resampled to 48 kHz. Frequency scale sets the log sampling rate <i>v</i>, so a component has frequency <i>vγ</i>/(2π) Hz before time stretching. Playback speed uses a shared overlap-add time stretch for approximate pitch preservation. All tracks get a 36 Hz high-pass, short fades and matched K-weighted RMS.</p>
+
+      <div class="explorer">
+        <div class="plot-heading">
+          <div class="segmented" role="group" aria-label="Plot view">
+            <button type="button" data-view="waveform" aria-pressed="true">Waveform</button>
+            <button type="button" data-view="components" aria-pressed="false">Components</button>
+          </div>
+          <output id="hover" aria-live="off"></output>
         </div>
-      </details>
+        <canvas id="plot" role="img" aria-label="Centered, smoothed signals plotted against log x. Amber marks indicate prime powers."></canvas>
+        <div id="legend" class="legend" role="group" aria-label="Visible traces">
+          <button type="button" data-trace="truth" aria-pressed="true"><span class="swatch"></span>Prime powers</button>
+          <button type="button" data-trace="waves" aria-pressed="true"><span class="swatch"></span>Zeta waves</button>
+          <span class="marker-legend"><span class="tick-swatch"></span>Event markers</span>
+        </div>
+        <div id="component-controls" class="component-controls" hidden>
+          <label for="component-start">First zero shown</label>
+          <input type="range" id="component-start" min="1" max="596" value="1">
+          <output id="component-count" for="component-start">1–5</output>
+        </div>
+      </div>
+
+      <aside class="controls" aria-labelledby="controls-title">
+        <div class="controls-heading">
+          <h2 id="controls-title">Synthesis</h2>
+          <button type="button" class="text-button" id="reset">Reset</button>
+        </div>
+        <div class="sliders">
+          <div class="control">
+            <div class="control-top"><label for="count">Zeta zeros</label><output id="count-value" for="count">600</output></div>
+            <input id="count" type="range" min="1" max="1000" value="600">
+          </div>
+          <div class="control">
+            <div class="control-top"><label for="smoothing">Smoothing</label><output id="smoothing-value" for="smoothing">0.0016</output></div>
+            <input id="smoothing" type="range" min="9" max="65" value="16">
+          </div>
+        </div>
+        <button type="button" class="text-button shuffle" id="shuffle">Reshuffle phases</button>
+        <details class="playback-settings">
+          <summary>Playback settings</summary>
+          <div class="sliders">
+            <div class="control">
+              <div class="control-top"><label for="frequency">Frequency scale</label><output id="frequency-value" for="frequency">1.00×</output></div>
+              <input id="frequency" type="range" min="0.65" max="2.6" step="0.05" value="1">
+            </div>
+            <div class="control">
+              <div class="control-top"><label for="speed">Playback speed</label><output id="speed-value" for="speed">1.00×</output></div>
+              <input id="speed" type="range" min="0.5" max="2" step="0.05" value="1">
+            </div>
+          </div>
+        </details>
+      </aside>
+
+      <dl class="metrics" aria-label="Reconstruction quality">
+        <div class="metric"><dt>Correlation</dt><dd><strong id="corr">—</strong></dd></div>
+        <div class="metric"><dt>Relative error</dt><dd><strong id="error">—</strong></dd></div>
+        <div class="metric"><dt>Prime powers</dt><dd><strong id="powers">—</strong></dd></div>
+      </dl>
+      <p class="status" id="status" role="status">Preparing audio…</p>
     </section>
 
-    <footer id="references" class="references">
-      <h2>References</h2>
+    <details class="method">
+      <summary>How it works and credits</summary>
+      <p>The reference puts a pulse at log <i>n</i> for each prime power <i>n</i> = <i>p</i><sup><i>k</i></sup>, weighted by log(<i>p</i>)/√<i>n</i>. Zeta waves reinforce one another near those same prime powers at 0% phase. The slider moves each wave toward a random phase offset while keeping its frequency and weight fixed.</p>
+      <p>The bells use five notes from D minor pentatonic. Powers of the same prime ring on the same note, with the reference pulse weights setting the accents.</p>
+      <p>Lower the zero count to hear what fewer waves can reconstruct. Smoothing reduces high-frequency components and softens the pulses. Frequency scale changes pitch and duration together. Playback speed changes duration with approximate pitch preservation.</p>
+      <p>The graph and statistics use the signals before audio processing. Relative error is RMSE divided by the reference RMS. Playback uses a shared high-pass filter and loudness matching.</p>
       <ul>
-        <li><a href="https://www.dtc.umn.edu/~odlyzko/zeta_tables/index.html">Andrew Odlyzko · Tables of zeros of the Riemann zeta function</a></li>
-        <li><a href="https://link.springer.com/book/10.1007/978-1-4757-5579-4">Apostol · Introduction to Analytic Number Theory</a>, ch. 13</li>
-        <li><a href="https://www.itu.int/rec/R-REC-BS.1770/en">ITU-R BS.1770 · K-weighting filter</a></li>
+        <li><a href="https://www-users.cse.umn.edu/~odlyzko/zeta_tables/">Andrew Odlyzko’s zeta zero tables</a> · first 1,000 positive ordinates</li>
+        <li><a href="https://link.springer.com/book/10.1007/978-1-4757-5579-4">Tom M. Apostol, <i>Introduction to Analytic Number Theory</i></a> · Riemann’s explicit formula</li>
+        <li><a href="https://www.itu.int/rec/R-REC-BS.1770/en">ITU-R BS.1770</a> · K-weighting</li>
+        <li>OpenAI Codex assisted with interface and audio updates.</li>
       </ul>
-      <p>For a first comparison, start with B, switch to A while it plays, then try C. Headphones can help with the lower pitches.</p>
-    </footer>
+    </details>
   </main>
-  <noscript>This experiment requires JavaScript to calculate and play the signals.</noscript>
+  <noscript>This app needs JavaScript to calculate and play the signals.</noscript>
 </body>
 </html>
